@@ -20,7 +20,7 @@ Their vendored files are pinned generated snapshots, not independently editable 
 Use `src/sync-filter-catalog.mjs TARGET --ref COMMIT_SHA` to adopt a reviewed revision,
 then run the consumer's generator. `--check` checks the snapshot against its pinned commit.
 
-Every six hours, `sign.yml` runs `src/observe.mjs`, which fetches every approved list and
+Every six hours, `catalog.yml` runs `src/observe.mjs`, which fetches every approved list and
 records its hash, size and domain count. That job holds no secrets, because it reads content
 Lava does not control. The signing job builds definitions from its own checked-out inventory
 and copies only observations whose ID, URL and parser match. The last job
@@ -30,7 +30,8 @@ it unless the signature is valid and current, and serves it to the apps.
 If a list cannot be read, the catalog keeps that list's last published copy and the run summary
 names it. Nothing is signed if a list has never had an accepted copy at its current address,
 because iPhones cannot rebuild a filter that uses such a list, or if more than a third of the
-lists fail at once. Pull requests therefore read every list whose address or parser they change.
+lists fail at once. The first run has no published copies to fall back on, so every list must be
+readable then. Pull requests therefore read every list whose address or parser they change.
 
 ## Signature boundary
 

@@ -1,5 +1,5 @@
 {
-  "revision": 1,
+  "revision": 2,
   "withdrawn_sources": [],
   "categories": [
     {
@@ -152,7 +152,7 @@
       "counsel_status": "not_reviewed",
       "id": "phishing-database-active",
       "name": "Phishing.Database Active Domains",
-      "source_url": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE.txt",
+      "source_url": "https://phish.co.za/latest/phishing-domains-ACTIVE.txt",
       "category": "security"
     },
     {

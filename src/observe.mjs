@@ -11,7 +11,6 @@ import {loadCanonical} from './inventory-source.mjs';
 import {validateCanonical} from './build-catalog.mjs';
 import {download, PUBLISHED_CATALOG} from './download.mjs';
 
-const SERVED_CATALOG = 'https://api.lavasecurity.app/v1/catalog';
 const MAX_LIST_BYTES = 25 * 1024 * 1024, MAX_CATALOG_BYTES = 8 * 1024 * 1024;
 const MAX_LINE = 2048, MAX_DOMAINS = 2_000_000, PARALLEL = 6;
 const FIELDS = ['version_id', 'entry_count', 'byte_size', 'source_hash', 'normalized_hash', 'accepted_source_hashes', 'published_at'];
@@ -112,13 +111,14 @@ export function blockingProblem(report) {
   return failed * 3 > report.length ? `${failed} of ${report.length} lists could not be read` : null;
 }
 
-// Before the first signed publication, the catalog that apps get today has the last good copies.
+// Null until the first publication. The API's own catalog is no substitute: it answers
+// GitHub's servers with 403.
 export async function lastCatalog(options) {
   try {
     return JSON.parse(await download(PUBLISHED_CATALOG, MAX_CATALOG_BYTES, options));
   } catch (error) {
     if (error.status !== 404) throw error;
-    return JSON.parse(await download(SERVED_CATALOG, MAX_CATALOG_BYTES, options));
+    return null;
   }
 }
 

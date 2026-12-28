@@ -102,13 +102,13 @@ test('a pull request checks only lists whose address or parser changed', () => {
   assert.deepEqual(changedLists(before, after).sources.map(entry => entry.id), ['b', 'd']);
 });
 
-test('the last good copies come from the published file, or from the API before one exists', async () => {
+test('the last good copies come from the published file, and there are none before it exists', async () => {
   const from = answers => ({wait: async () => {}, fetchImpl: async url => {
     const answer = answers[new URL(url).hostname];
     return typeof answer === 'number' ? new Response('no', {status: answer}) : new Response(JSON.stringify(answer));
   }});
-  const github = 'raw.githubusercontent.com', api = 'api.lavasecurity.app';
-  assert.deepEqual(await lastCatalog(from({[github]: {id: 'published'}, [api]: 500})), {id: 'published'});
-  assert.deepEqual(await lastCatalog(from({[github]: 404, [api]: {id: 'served'}})), {id: 'served'});
-  await assert.rejects(lastCatalog(from({[github]: 503, [api]: {id: 'served'}})), /503/);
+  const github = 'raw.githubusercontent.com';
+  assert.deepEqual(await lastCatalog(from({[github]: {id: 'published'}})), {id: 'published'});
+  assert.equal(await lastCatalog(from({[github]: 404})), null);
+  await assert.rejects(lastCatalog(from({[github]: 503})), /503/);
 });

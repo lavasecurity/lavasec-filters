@@ -1,5 +1,5 @@
 {
-  "revision": 1,
+  "revision": 2,
   "withdrawn_sources": [],
   "lists": [
     {
@@ -35,7 +35,7 @@
     {
       "id": "phishing-database-active",
       "name": "Phishing.Database Active Domains",
-      "url": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE.txt",
+      "url": "https://phish.co.za/latest/phishing-domains-ACTIVE.txt",
       "category": "security"
     },
     {

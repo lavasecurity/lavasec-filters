@@ -19,3 +19,8 @@ jobs:
         run: node src/check-revision.mjs
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      - name: Read every list whose address or parser this pull request changes
+        if: github.event_name == 'pull_request'
+        run: node src/observe.mjs --changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}

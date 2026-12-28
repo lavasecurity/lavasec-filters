@@ -1,0 +1,102 @@
+name: Build and sign the catalog
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: catalog-signing
+  cancel-in-progress: false
+jobs:
+  # Reads provider content, so it holds no secrets. It runs even while signing is off,
+  # which shows that the lists can be read before anything depends on it.
+  observe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Fetch, fingerprint and validate every approved list
+        run: node src/observe.mjs out/observations.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: catalog-observations
+          path: out/observations.json
+          if-no-files-found: error
+          retention-days: 7
+  # GitHub switches off schedules in public repositories after 60 days without commits.
+  keep-schedule-active:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow enable catalog.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+  sign:
+    needs: observe
+    if: github.ref == 'refs/heads/main' && vars.CATALOG_SIGNING_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: catalog-signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - run: npm test
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: catalog-observations
+          path: observations
+      - name: Authorize only the independently approved inventory
+        run: node src/publish-job.mjs
+        env:
+          CATALOG_OBSERVATIONS_PATH: observations/observations.json
+          CATALOG_BOOTSTRAP: ${{ vars.CATALOG_BOOTSTRAP }}
+          CATALOG_SIGNING_KEY_ID: ${{ vars.CATALOG_SIGNING_KEY_ID }}
+          CATALOG_SIGNING_PRIVATE_KEY: ${{ secrets.CATALOG_SIGNING_PRIVATE_KEY }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: authorized-catalog
+          path: out/catalog.json
+          if-no-files-found: error
+          retention-days: 7
+  # Holds no signing key, and the signing job cannot write to the repository. Apps never
+  # read this branch: the API checks the signature first and then serves the file.
+  publish:
+    needs: sign
+    if: vars.CATALOG_DELIVERY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: authorized-catalog
+          path: ${{ runner.temp }}/signed
+      - name: Commit the signed file to the published branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git fetch --depth 1 origin published; then
+            git switch -c published FETCH_HEAD
+          else
+            git switch --orphan published
+          fi
+          mv -f "$RUNNER_TEMP/signed/catalog.json" catalog.json
+          git add catalog.json
+          git commit -m "Publish the catalog signed in run $GITHUB_RUN_ID"
+          git push origin published

@@ -9,10 +9,11 @@ import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {loadCanonical} from './inventory-source.mjs';
 import {validateCanonical} from './build-catalog.mjs';
+import {download, PUBLISHED_CATALOG} from './download.mjs';
 
-export const LIVE_CATALOG = 'https://api.lavasecurity.app/v1/catalog';
+const SERVED_CATALOG = 'https://api.lavasecurity.app/v1/catalog';
 const MAX_LIST_BYTES = 25 * 1024 * 1024, MAX_CATALOG_BYTES = 8 * 1024 * 1024;
-const MAX_LINE = 2048, MAX_DOMAINS = 2_000_000, PARALLEL = 6, ATTEMPTS = 3;
+const MAX_LINE = 2048, MAX_DOMAINS = 2_000_000, PARALLEL = 6;
 const FIELDS = ['version_id', 'entry_count', 'byte_size', 'source_hash', 'normalized_hash', 'accepted_source_hashes', 'published_at'];
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const isIP = value => /^(\d{1,3}\.){3}\d{1,3}$/.test(value) || value.includes(':');
@@ -55,30 +56,6 @@ export function normalizeList(text, format) {
   return [...domains].sort();
 }
 
-async function download(url, maximum, {fetchImpl, wait}) {
-  for (let attempt = 1; ; attempt++) {
-    let refused = false;
-    try {
-      const response = await fetchImpl(url, {signal: AbortSignal.timeout(60000),
-        headers: {'User-Agent': 'LavaSecCatalogSync/0.2 (+https://github.com/lavasecurity/lavasec-filters)'}});
-      if (!response.ok || !response.body) {
-        refused = response.status >= 400 && response.status < 500 && response.status !== 429;
-        throw new Error(`answered HTTP ${response.status}`);
-      }
-      const chunks = []; let size = 0;
-      for await (const chunk of response.body) {
-        size += chunk.length;
-        if (size > maximum) { refused = true; throw new Error('is too large'); }
-        chunks.push(chunk);
-      }
-      return Buffer.concat(chunks);
-    } catch (error) {
-      if (refused || attempt >= ATTEMPTS) throw error;
-      await wait(attempt * 2000);
-    }
-  }
-}
-
 const hasAcceptedCopy = entry => Array.isArray(entry?.accepted_source_hashes) &&
   entry.accepted_source_hashes.some(hash => /^[a-f0-9]{64}$/.test(hash?.sha256) && hash.status === 'accepted');
 const pick = entry => Object.fromEntries(FIELDS.map(field => [field, entry[field]]));
@@ -108,15 +85,14 @@ async function observeList(definition, live, options) {
   }
 }
 
-export async function observeAll(approved, liveCatalog, {fetchImpl = fetch, now = new Date(),
-  wait = ms => new Promise(resolve => setTimeout(resolve, ms))} = {}) {
+export async function observeAll(approved, liveCatalog, {now = new Date(), ...options} = {}) {
   const definitions = [...approved.sources, ...approved.guardrails];
   const live = new Map([...(liveCatalog?.sources ?? []), ...(liveCatalog?.guardrails ?? [])].map(entry => [entry.id, entry]));
   const results = new Array(definitions.length); let next = 0;
   await Promise.all(Array.from({length: PARALLEL}, async () => {
     while (next < definitions.length) {
       const index = next++;
-      results[index] = await observeList(definitions[index], live.get(definitions[index].id), {fetchImpl, now, wait});
+      results[index] = await observeList(definitions[index], live.get(definitions[index].id), {now, ...options});
     }
   }));
   const report = results.map(({status, reason}, index) => ({id: definitions[index].id, status, ...(reason ? {reason} : {})}));
@@ -136,6 +112,16 @@ export function blockingProblem(report) {
   return failed * 3 > report.length ? `${failed} of ${report.length} lists could not be read` : null;
 }
 
+// Before the first signed publication, the catalog that apps get today has the last good copies.
+export async function lastCatalog(options) {
+  try {
+    return JSON.parse(await download(PUBLISHED_CATALOG, MAX_CATALOG_BYTES, options));
+  } catch (error) {
+    if (error.status !== 404) throw error;
+    return JSON.parse(await download(SERVED_CATALOG, MAX_CATALOG_BYTES, options));
+  }
+}
+
 export function changedLists(before, after) {
   const old = new Map([...before.sources, ...before.guardrails].map(entry => [entry.id, entry]));
   const changed = entry => !isDeepStrictEqual(
@@ -151,8 +137,7 @@ async function main() {
     const base = JSON.parse(execFileSync('git', ['show', `${process.env.BASE_SHA}:dist/inventory.json`], {encoding: 'utf8'}));
     approved = changedLists(base, approved);
   } else {
-    live = JSON.parse(await download(LIVE_CATALOG, MAX_CATALOG_BYTES,
-      {fetchImpl: fetch, wait: ms => new Promise(resolve => setTimeout(resolve, ms))}));
+    live = await lastCatalog();
   }
   const result = await observeAll(approved, live);
   const lines = result.report.filter(entry => entry.status !== 'unchanged')

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {buildCatalog} from '../src/build-catalog.mjs';
 import {loadCanonical} from '../src/inventory-source.mjs';
-import {blockingProblem, changedLists, normalizeList, observeAll} from '../src/observe.mjs';
+import {blockingProblem, changedLists, lastCatalog, normalizeList, observeAll} from '../src/observe.mjs';
 
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 const now = new Date('2026-12-28T06:17:00.000Z');
@@ -100,4 +100,15 @@ test('a pull request checks only lists whose address or parser changed', () => {
   const before = approvedOf(list('a'), list('b'), list('c', {name: 'Old'}));
   const after = approvedOf(list('a'), list('b', {parse_format: 'hosts'}), list('c', {name: 'New'}), list('d'));
   assert.deepEqual(changedLists(before, after).sources.map(entry => entry.id), ['b', 'd']);
+});
+
+test('the last good copies come from the published file, or from the API before one exists', async () => {
+  const from = answers => ({wait: async () => {}, fetchImpl: async url => {
+    const answer = answers[new URL(url).hostname];
+    return typeof answer === 'number' ? new Response('no', {status: answer}) : new Response(JSON.stringify(answer));
+  }});
+  const github = 'raw.githubusercontent.com', api = 'api.lavasecurity.app';
+  assert.deepEqual(await lastCatalog(from({[github]: {id: 'published'}, [api]: 500})), {id: 'published'});
+  assert.deepEqual(await lastCatalog(from({[github]: 404, [api]: {id: 'served'}})), {id: 'served'});
+  await assert.rejects(lastCatalog(from({[github]: 503, [api]: {id: 'served'}})), /503/);
 });

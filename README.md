@@ -23,7 +23,9 @@ then run the consumer's generator. `--check` checks the snapshot against its pin
 Every six hours, `sign.yml` runs `src/observe.mjs`, which fetches every approved list and
 records its hash, size and domain count. That job holds no secrets, because it reads content
 Lava does not control. The signing job builds definitions from its own checked-out inventory
-and copies only observations whose ID, URL and parser match. Only the signed artifact is delivered.
+and copies only observations whose ID, URL and parser match. The last job
+commits the signed file to the `published` branch. Lava's API fetches it from there, refuses
+it unless the signature is valid and current, and serves it to the apps.
 
 If a list cannot be read, the catalog keeps that list's last published copy and the run summary
 names it. Nothing is signed if a list has never had an accepted copy at its current address,

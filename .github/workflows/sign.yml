@@ -9,7 +9,42 @@ concurrency:
   group: catalog-signing
   cancel-in-progress: false
 jobs:
+  # Reads provider content, so it holds no secrets. It runs even while signing is off,
+  # which shows that the lists can be read before anything depends on it.
+  observe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Fetch, fingerprint and validate every approved list
+        run: node src/observe.mjs out/observations.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: catalog-observations
+          path: out/observations.json
+          if-no-files-found: error
+          retention-days: 7
+  # GitHub switches off schedules in public repositories after 60 days without commits.
+  # The publisher accepts only runs that succeeded, so a failure here must not count.
+  keep-schedule-active:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'schedule'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow enable sign.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
   sign:
+    needs: observe
     if: github.ref == 'refs/heads/main' && vars.CATALOG_SIGNING_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -22,14 +57,17 @@ jobs:
         with:
           node-version: '22'
       - run: npm test
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: catalog-observations
+          path: observations
       - name: Authorize only the independently approved inventory
         run: node src/publish-job.mjs
         env:
-          CATALOG_CANDIDATE_URL: ${{ vars.CATALOG_CANDIDATE_URL }}
+          CATALOG_OBSERVATIONS_PATH: observations/observations.json
           CATALOG_CURRENT_URL: ${{ vars.CATALOG_CURRENT_URL }}
           CATALOG_BOOTSTRAP: ${{ vars.CATALOG_BOOTSTRAP }}
           CATALOG_SIGNING_KEY_ID: ${{ vars.CATALOG_SIGNING_KEY_ID }}
-          CATALOG_CANDIDATE_TOKEN: ${{ secrets.CATALOG_CANDIDATE_TOKEN }}
           CATALOG_SIGNING_PRIVATE_KEY: ${{ secrets.CATALOG_SIGNING_PRIVATE_KEY }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

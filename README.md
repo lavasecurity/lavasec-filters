@@ -20,11 +20,15 @@ Their vendored files are pinned generated snapshots, not independently editable 
 Use `src/sync-filter-catalog.mjs TARGET --ref COMMIT_SHA` to adopt a reviewed revision,
 then run the consumer's generator. `--check` checks the snapshot against its pinned commit.
 
-The delivery service reads this repository's main-branch inventory to collect provider
-observations and assemble candidates. Database source rows are generated operational
-copies; database edits cannot author membership or URLs. The signing job builds definitions
-from its own checked-out inventory and copies only observations whose ID, URL and parser
-match. Missing observations do not remove a source. Only the signed artifact is delivered.
+Every six hours, `sign.yml` runs `src/observe.mjs`, which fetches every approved list and
+records its hash, size and domain count. That job holds no secrets, because it reads content
+Lava does not control. The signing job builds definitions from its own checked-out inventory
+and copies only observations whose ID, URL and parser match. Only the signed artifact is delivered.
+
+If a list cannot be read, the catalog keeps that list's last published copy and the run summary
+names it. Nothing is signed if a list has never had an accepted copy at its current address,
+because iPhones cannot rebuild a filter that uses such a list, or if more than a third of the
+lists fail at once. Pull requests therefore read every list whose address or parser they change.
 
 ## Signature boundary
 
